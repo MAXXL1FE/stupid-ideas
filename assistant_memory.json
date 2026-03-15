@@ -1,0 +1,37 @@
+{
+  "facts": [],
+  "history": [
+    {
+      "role": "user",
+      "content": "hey jarvis what's up man how are you"
+    },
+    {
+      "role": "assistant",
+      "content": "I need the OpenAI Python package and an OPENAI_API_KEY set in your environment to act like GPT. I can still run local demo commands like notes and memory if you add those later."
+    },
+    {
+      "role": "user",
+      "content": "hey jarvis what's up how are you"
+    },
+    {
+      "role": "assistant",
+      "content": "I need the OpenAI Python package and an OPENAI_API_KEY set in your environment to act like GPT. I can still run local demo commands like notes and memory if you add those later."
+    },
+    {
+      "role": "user",
+      "content": "what's up jarvis man how are you"
+    },
+    {
+      "role": "assistant",
+      "content": "I need the OpenAI Python package and an OPENAI_API_KEY set in your environment to act like GPT. I can still run local demo commands like notes and memory if you add those later."
+    },
+    {
+      "role": "user",
+      "content": "hey jarvis what's"
+    },
+    {
+      "role": "assistant",
+      "content": "I need the OpenAI Python package and an OPENAI_API_KEY set in your environment to act like GPT. I can still run local demo commands like notes and memory if you add those later."
+    }
+  ]
+}

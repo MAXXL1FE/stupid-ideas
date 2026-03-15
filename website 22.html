@@ -1,0 +1,726 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Profession • expanded dashboard with GUI</title>
+    <!-- Font Awesome 6 (free) for rich icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: #e9eef3;
+            font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            padding: 2rem 1.5rem;
+        }
+
+        /* main card – now like a full dashboard panel */
+        .dashboard-card {
+            background: #ffffff;
+            border-radius: 40px;
+            box-shadow: 0 30px 60px -15px rgba(0, 35, 55, 0.25);
+            width: 100%;
+            max-width: 1300px;         /* wider for pro feel */
+            padding: 2.2rem 2.5rem;
+            border: 1px solid rgba(255,255,255,0.6);
+            backdrop-filter: blur(2px);
+            transition: all 0.2s;
+        }
+
+        /* header with user badge and dynamic elements */
+        .top-header {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 1rem;
+        }
+
+        .logo-area {
+            display: flex;
+            align-items: center;
+            gap: 0.8rem;
+        }
+
+        .logo-icon {
+            background: #1f3c56;
+            color: white;
+            width: 48px;
+            height: 48px;
+            border-radius: 18px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.8rem;
+            box-shadow: 0 8px 12px rgba(26, 67, 113, 0.2);
+        }
+
+        .logo-text h2 {
+            font-weight: 550;
+            font-size: 1.7rem;
+            color: #0f293f;
+            letter-spacing: -0.02em;
+            line-height: 1.2;
+        }
+
+        .logo-text span {
+            font-size: 0.75rem;
+            color: #557c9a;
+            background: #e3f0fd;
+            padding: 0.15rem 0.9rem;
+            border-radius: 30px;
+        }
+
+        .status-panel {
+            display: flex;
+            align-items: center;
+            gap: 1.2rem;
+            background: #f0f7fe;
+            padding: 0.5rem 1.5rem 0.5rem 2rem;
+            border-radius: 100px;
+            border: 1px solid #c7dff5;
+        }
+
+        .status-badge {
+            font-weight: 500;
+            font-size: 0.9rem;
+            color: #144a70;
+            background: white;
+            padding: 0.3rem 1.2rem;
+            border-radius: 40px;
+            box-shadow: 0 2px 6px #b5d0e9;
+        }
+
+        .global-time {
+            color: #1a4f73;
+            font-size: 0.85rem;
+            display: flex;
+            align-items: center;
+            gap: 0.4rem;
+        }
+
+        /* sub bar */
+        .nav-sub {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            margin: 1.5rem 0 2rem 0;
+            border-bottom: 1px solid #deeaf5;
+            padding-bottom: 0.8rem;
+        }
+
+        .breadcrumb {
+            display: flex;
+            gap: 1.2rem;
+            color: #3d637f;
+            font-size: 0.9rem;
+            font-weight: 450;
+        }
+
+        .breadcrumb i {
+            margin-right: 0.3rem;
+        }
+
+        .action-icons {
+            display: flex;
+            gap: 1.2rem;
+            color: #3d637f;
+            font-size: 1.1rem;
+        }
+
+        /* main grid – full GUI layout */
+        .dashboard-grid {
+            display: grid;
+            grid-template-columns: 2.2fr 1.3fr;
+            gap: 1.8rem;
+            margin: 1.2rem 0 2rem;
+        }
+
+        /* left column – expanded */
+        .left-col {
+            display: flex;
+            flex-direction: column;
+            gap: 1.8rem;
+        }
+
+        /* user profile card */
+        .profile-card {
+            background: linear-gradient(135deg, #f1f9ff 0%, #ffffff 80%);
+            border-radius: 32px;
+            padding: 1.6rem 2rem;
+            display: flex;
+            align-items: center;
+            gap: 2rem;
+            flex-wrap: wrap;
+            border: 1px solid #d3e3f2;
+            box-shadow: 0 6px 14px #cbdae950;
+        }
+
+        .avatar-lg {
+            background: #1b4d6e;
+            width: 85px;
+            height: 85px;
+            border-radius: 30px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-size: 2.4rem;
+            font-weight: 400;
+            box-shadow: 0 10px 20px #1b4d6e50;
+        }
+
+        .user-info h3 {
+            font-size: 2rem;
+            font-weight: 500;
+            color: #0d3046;
+            margin-bottom: 0.2rem;
+        }
+
+        .user-meta {
+            display: flex;
+            gap: 1.5rem;
+            color: #416f90;
+            font-size: 0.9rem;
+        }
+
+        .user-meta i {
+            margin-right: 0.3rem;
+        }
+
+        /* stats row in left col */
+        .stats-row {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 1rem;
+        }
+
+        .stat-tile {
+            background: #f9fcff;
+            border-radius: 26px;
+            padding: 1.3rem 0.8rem 1rem 1.5rem;
+            border: 1px solid #d3e2f2;
+        }
+
+        .stat-tile h4 {
+            color: #567f9e;
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 0.4px;
+            margin-bottom: 0.5rem;
+        }
+
+        .stat-tile .value {
+            font-size: 2.4rem;
+            font-weight: 450;
+            color: #103c57;
+            line-height: 1;
+        }
+
+        .stat-tile .trend {
+            font-size: 0.7rem;
+            color: #2e7d5e;
+            margin-top: 0.2rem;
+        }
+
+        /* quick actions GUI */
+        .action-panel {
+            background: #ffffff;
+            border-radius: 26px;
+            padding: 1.5rem 1.8rem;
+            border: 1px solid #d3e2f2;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .quick-buttons {
+            display: flex;
+            gap: 0.8rem;
+        }
+
+        .gui-btn {
+            background: #edf4fb;
+            border: none;
+            padding: 0.7rem 1.5rem;
+            border-radius: 60px;
+            font-size: 0.9rem;
+            font-weight: 500;
+            color: #1a4b6c;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            cursor: default;
+            border: 1px solid #caddf0;
+        }
+
+        .gui-btn i {
+            color: #25648b;
+        }
+
+        .right-col {
+            display: flex;
+            flex-direction: column;
+            gap: 1.8rem;
+        }
+
+        /* card for activity feed */
+        .feed-card {
+            background: #f7fcff;
+            border-radius: 32px;
+            padding: 1.8rem 1.6rem;
+            border: 1px solid #cde0f0;
+        }
+
+        .feed-title {
+            font-weight: 600;
+            color: #1a4b6c;
+            margin-bottom: 1rem;
+            font-size: 0.9rem;
+            letter-spacing: 0.3px;
+            display: flex;
+            align-items: center;
+            gap: 0.4rem;
+        }
+
+        .feed-item {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            padding: 0.9rem 0;
+            border-bottom: 1px solid #e0edf9;
+        }
+
+        .feed-icon {
+            background: white;
+            width: 36px;
+            height: 36px;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #1d618b;
+            border: 1px solid #c6dcf0;
+        }
+
+        .feed-text {
+            flex: 1;
+            font-size: 0.9rem;
+            color: #173e58;
+        }
+
+        .feed-time {
+            font-size: 0.7rem;
+            color: #6b8da8;
+        }
+
+        /* team mini grid */
+        .team-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 0.8rem;
+            margin-top: 0.6rem;
+        }
+
+        .team-member {
+            background: #ecf5fd;
+            border-radius: 20px;
+            padding: 0.7rem;
+            display: flex;
+            align-items: center;
+            gap: 0.7rem;
+        }
+
+        /* bottom row: extra widgets */
+        .bottom-widgets {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 1.5rem;
+            margin-top: 1.2rem;
+        }
+
+        .widget {
+            background: #f2f9ff;
+            border-radius: 26px;
+            padding: 1.3rem 1.5rem;
+            border: 1px solid #cde0f0;
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+        }
+
+        .widget i {
+            font-size: 2rem;
+            color: #1a6188;
+        }
+
+        .widget p {
+            font-size: 0.85rem;
+            color: #2a5779;
+        }
+
+        /* logout button – subtle but present */
+        .logout-container {
+            display: flex;
+            justify-content: flex-end;
+            margin: 1.8rem 0 0.5rem;
+        }
+
+        .btn-logout {
+            background: transparent;
+            border: 1px solid #bfd6ec;
+            color: #1d577b;
+            padding: 0.7rem 2.2rem;
+            border-radius: 60px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: 0.15s;
+            font-size: 0.9rem;
+            display: flex;
+            align-items: center;
+            gap: 0.7rem;
+        }
+
+        .btn-logout:hover {
+            background: #e5f0fa;
+            border-color: #8eb9db;
+        }
+
+        /* login form (original, but restyled) */
+        .login-container {
+            max-width: 440px;
+            margin: 0 auto;
+            padding: 1.5rem 1.2rem;
+        }
+
+        .login-card {
+            background: white;
+            border-radius: 38px;
+            padding: 2.5rem 2.2rem;
+            box-shadow: 0 15px 35px #cddeed;
+            border: 1px solid #dbe9f5;
+        }
+
+        .field {
+            margin-bottom: 1.6rem;
+        }
+
+        .field label {
+            display: block;
+            font-size: 0.8rem;
+            font-weight: 600;
+            color: #1b4e70;
+            margin-bottom: 0.2rem;
+            letter-spacing: 0.3px;
+        }
+
+        .field input {
+            width: 100%;
+            padding: 1rem 1.2rem;
+            border: 1px solid #c3d9ee;
+            border-radius: 28px;
+            font-size: 0.95rem;
+            outline: none;
+            background: #f9fcff;
+        }
+
+        .field input:focus {
+            border-color: #116b9e;
+            box-shadow: 0 0 0 3px rgba(17,107,158,0.15);
+        }
+
+        .btn-login {
+            background: #1a4b6c;
+            width: 100%;
+            padding: 1rem;
+            border: none;
+            border-radius: 40px;
+            color: white;
+            font-size: 1rem;
+            font-weight: 500;
+            cursor: pointer;
+            box-shadow: 0 10px 18px #1a4b6c40;
+            transition: 0.15s;
+        }
+
+        .btn-login:hover {
+            background: #0f3a54;
+        }
+
+        .separator-text {
+            color: #557c9a;
+            font-size: 0.8rem;
+            text-align: center;
+            margin: 1.2rem 0 0;
+        }
+
+        /* responsive */
+        @media (max-width: 900px) {
+            .dashboard-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="dashboard-card" id="appContainer">
+        <!-- dynamic top header with status (always visible) -->
+        <div class="top-header">
+            <div class="logo-area">
+                <div class="logo-icon"><i class="fas fa-bolt"></i></div>
+                <div class="logo-text">
+                    <h2>NORSU PH<span style="font-weight:300;">System</span></h2>
+                    <span>PORTAL</span>
+                </div>
+            </div>
+            <div class="status-panel" id="globalStatusPanel">
+                <!-- filled by js -->
+                <span class="status-badge" id="statusBadge">loading</span>
+                <div class="global-time"><i class="far fa-clock"></i> <span id="liveTime">--:--</span></div>
+            </div>
+        </div>
+
+        <!-- this is where main view (login or dashboard) is injected -->
+        <div id="dynamicView"></div>
+    </div>
+
+    <script>
+        (function() {
+            // ---------- STATE ----------
+            let currentUser = null;   // null or object { name: string }
+
+            const container = document.getElementById('dynamicView');
+            const statusBadge = document.getElementById('statusBadge');
+            const liveTimeSpan = document.getElementById('liveTime');
+
+            // update clock every second (simple)
+            function updateClock() {
+                const now = new Date();
+                const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+                if (liveTimeSpan) liveTimeSpan.textContent = timeStr;
+            }
+            setInterval(updateClock, 1000);
+            updateClock();
+
+            // helper to update badge + global panel styling
+            function refreshStatusBadge() {
+                if (currentUser) {
+                    statusBadge.textContent = `● ${currentUser.name}`;
+                    statusBadge.style.background = '#c1defa';
+                    statusBadge.style.color = '#083452';
+                } else {
+                    statusBadge.textContent = '○ signed out';
+                    statusBadge.style.background = 'white';
+                    statusBadge.style.color = '#144a70';
+                }
+            }
+
+            // ---------- RENDER ----------
+            function render() {
+                refreshStatusBadge();
+
+                if (currentUser) {
+                    // ---------- PROFESSIONAL EXPANDED DASHBOARD (lots of GUI) ----------
+                    const name = currentUser.name;
+                    const initials = getInitials(name);
+
+                    container.innerHTML = `
+                        <!-- navigation / secondary bar -->
+                        <div class="nav-sub">
+                            <div class="breadcrumb">
+                                <span><i class="fas fa-home"></i> Dashboard</span>
+                                <span><i class="fas fa-chart-line"></i> Analytics</span>
+                                <span><i class="fas fa-users"></i> Team</span>
+                            </div>
+                            <div class="action-icons">
+                                <i class="fas fa-bell"></i>
+                                <i class="fas fa-cog"></i>
+                                <i class="fas fa-search"></i>
+                            </div>
+                        </div>
+
+                        <!-- main 2‑column grid with extensive GUI -->
+                        <div class="dashboard-grid">
+                            <!-- LEFT COLUMN (expanded) -->
+                            <div class="left-col">
+                                <!-- user profile card with big avatar -->
+                                <div class="profile-card">
+                                    <div class="avatar-lg">${initials}</div>
+                                    <div class="user-info">
+                                        <h3>${escapeHTML(name)}</h3>
+                                        <div class="user-meta">
+                                            <span><i class="fas fa-briefcase"></i> Product lead</span>
+                                            <span><i class="fas fa-map-pin"></i> San Francisco</span>
+                                            <span><i class="fas fa-circle" style="color:#23b26d;"></i> online</span>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- stats row -->
+                                <div class="stats-row">
+                                    <div class="stat-tile">
+                                        <h4><i class="far fa-file"></i> projects</h4>
+                                        <div class="value">24</div>
+                                        <div class="trend">↑ 3 this week</div>
+                                    </div>
+                                    <div class="stat-tile">
+                                        <h4><i class="far fa-check-circle"></i> tasks</h4>
+                                        <div class="value">142</div>
+                                        <div class="trend">89% completed</div>
+                                    </div>
+                                    <div class="stat-tile">
+                                        <h4><i class="far fa-clock"></i> hours</h4>
+                                        <div class="value">168</div>
+                                        <div class="trend">this month</div>
+                                    </div>
+                                </div>
+
+                                <!-- quick action GUI (interactive but static demo) -->
+                                <div class="action-panel">
+                                    <span style="color:#21587a; font-weight:450;"><i class="fas fa-bolt"></i> quick actions</span>
+                                    <div class="quick-buttons">
+                                        <span class="gui-btn"><i class="fas fa-plus"></i> create</span>
+                                        <span class="gui-btn"><i class="fas fa-upload"></i> share</span>
+                                        <span class="gui-btn"><i class="fas fa-chart-bar"></i> report</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- RIGHT COLUMN (feed, team, etc) -->
+                            <div class="right-col">
+                                <!-- activity feed card -->
+                                <div class="feed-card">
+                                    <div class="feed-title"><i class="fas fa-stream"></i> RECENT ACTIVITY</div>
+                                    <div class="feed-item">
+                                        <div class="feed-icon"><i class="fas fa-pen"></i></div>
+                                        <div class="feed-text">You updated "Q2 roadmap"</div>
+                                        <div class="feed-time">5 min ago</div>
+                                    </div>
+                                    <div class="feed-item">
+                                        <div class="feed-icon"><i class="fas fa-user-plus"></i></div>
+                                        <div class="feed-text">Alex joined team</div>
+                                        <div class="feed-time">1 hour ago</div>
+                                    </div>
+                                    <div class="feed-item">
+                                        <div class="feed-icon"><i class="fas fa-check"></i></div>
+                                        <div class="feed-text">Task "design review" completed</div>
+                                        <div class="feed-time">3 hours ago</div>
+                                    </div>
+                                </div>
+
+                                <!-- team online card -->
+                                <div class="feed-card" style="padding-bottom:1rem;">
+                                    <div class="feed-title"><i class="fas fa-users"></i> TEAM ONLINE</div>
+                                    <div class="team-grid">
+                                        <div class="team-member"><i class="fas fa-circle" style="color:#2e9b5c; font-size:0.6rem;"></i> Elena</div>
+                                        <div class="team-member"><i class="fas fa-circle" style="color:#2e9b5c;"></i> Marcus</div>
+                                        <div class="team-member"><i class="fas fa-circle" style="color:#2e9b5c;"></i> Sofia</div>
+                                        <div class="team-member"><i class="fas fa-circle" style="color:#a0b8cc;"></i> David</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- bottom widgets (extra GUI) -->
+                        <div class="bottom-widgets">
+                            <div class="widget">
+                                <i class="fas fa-cloud-sun"></i>
+                                <p><strong>21°C</strong>  · sunny</p>
+                            </div>
+                            <div class="widget">
+                                <i class="fas fa-calendar-alt"></i>
+                                <p>${new Date().toLocaleDateString('en-US', { month:'short', day:'numeric', year:'numeric' })}</p>
+                            </div>
+                            <div class="widget">
+                                <i class="fas fa-tasks"></i>
+                                <p>4 pending reviews</p>
+                            </div>
+                        </div>
+
+                        <!-- logout button (prominent but clean) -->
+                        <div class="logout-container">
+                            <button class="btn-logout" id="logoutBtn"><i class="fas fa-sign-out-alt"></i> Log out</button>
+                        </div>
+                    `;
+
+                    // attach logout
+                    const logoutBtn = document.getElementById('logoutBtn');
+                    if (logoutBtn) {
+                        logoutBtn.addEventListener('click', function() {
+                            currentUser = null;
+                            render();
+                        });
+                    }
+
+                } else {
+                    // ---------- LOGIN VIEW (professional, no prefilled values) ----------
+                    container.innerHTML = `
+                        <div class="login-container">
+                            <div class="login-card">
+                                <h3 style="font-size:1.8rem; font-weight:450; color:#11354b; margin-bottom:1.8rem;">sign in <span style="font-size:1rem; color:#597b96;">· workspace</span></h3>
+                                <form id="loginForm">
+                                    <div class="field">
+                                        <label for="username"><i class="far fa-user"></i> username</label>
+                                        <input type="text" id="username" placeholder="your name" autocomplete="off">
+                                    </div>
+                                    <div class="field">
+                                        <label for="password"><i class="fas fa-lock"></i> password</label>
+                                        <input type="password" id="password" placeholder="········">
+                                    </div>
+                                    <button type="submit" class="btn-login"><i class="fas fa-arrow-right"></i> continue</button>
+                                </form>
+                                <div class="separator-text">any credentials · client demo</div>
+                            </div>
+                        </div>
+                    `;
+
+                    const form = document.getElementById('loginForm');
+                    if (form) {
+                        form.addEventListener('submit', function(e) {
+                            e.preventDefault();
+                            const input = document.getElementById('username');
+                            const name = input ? input.value.trim() : '';
+                            if (name === '') {
+                                alert('username cannot be empty');
+                                return;
+                            }
+                            currentUser = { name: name };
+                            render();
+                        });
+                    }
+                }
+            }
+
+            // helpers
+            function getInitials(name) {
+                if (!name) return '👤';
+                const parts = name.trim().split(' ');
+                if (parts.length === 1) return parts[0].substring(0,2).toUpperCase();
+                return (parts[0].charAt(0) + parts[1].charAt(0)).toUpperCase();
+            }
+
+            function escapeHTML(str) {
+                return String(str).replace(/[&<>"]/g, function(m) {
+                    if (m === '&') return '&amp;';
+                    if (m === '<') return '&lt;';
+                    if (m === '>') return '&gt;';
+                    if (m === '"') return '&quot;';
+                    return m;
+                });
+            }
+
+            // initial render (logged out)
+            render();
+        })();
+    </script>
+</body>
+</html>

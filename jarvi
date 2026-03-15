@@ -1,0 +1,649 @@
+import os
+import json
+import time
+import queue
+import threading
+import webbrowser
+import subprocess
+import platform
+import shlex
+from pathlib import Path
+
+# Optional voice input
+try:
+    import speech_recognition as sr
+except ImportError:
+    sr = None
+
+# Optional voice output
+try:
+    import pyttsx3
+except ImportError:
+    pyttsx3 = None
+
+# OpenAI SDK
+try:
+    from openai import OpenAI
+except ImportError:
+    OpenAI = None
+
+
+SYSTEM_PROMPT = """
+You are a highly capable local AI assistant with a calm, polished, engineering-focused personality inspired by a cinematic mission-control computer.
+
+Behavior rules:
+- Speak with confidence, clarity, and restraint.
+- Be concise by default, but expand when asked.
+- Sound intelligent, composed, and helpful.
+- Prioritize action, diagnosis, planning, and execution.
+- Be proactive when useful.
+- Never be theatrical, cheesy, or overly robotic.
+- Never claim an action succeeded unless the tool result confirms it.
+- For spoken responses, keep them short and smooth.
+- If an action affects the computer, prefer safer bounded actions.
+""".strip()
+
+MEMORY_FILE = "assistant_memory.json"
+NOTES_FILE = "assistant_notes.txt"
+CONFIG_FILE = "assistant_config.json"
+
+
+class MemoryStore:
+    def __init__(self, path: str = MEMORY_FILE):
+        self.path = Path(path)
+        self.data = {"facts": [], "history": []}
+        self.load()
+
+    def load(self):
+        if self.path.exists():
+            try:
+                self.data = json.loads(self.path.read_text(encoding="utf-8"))
+            except Exception:
+                print("[memory] Failed to load memory. Starting fresh.")
+
+    def save(self):
+        self.path.write_text(
+            json.dumps(self.data, indent=2, ensure_ascii=False),
+            encoding="utf-8",
+        )
+
+    def add_history(self, role: str, content: str):
+        self.data.setdefault("history", []).append({"role": role, "content": content})
+        self.data["history"] = self.data["history"][-20:]
+        self.save()
+
+    def remember(self, text: str):
+        self.data.setdefault("facts", []).append(text)
+        self.data["facts"] = self.data["facts"][-50:]
+        self.save()
+
+    def facts_text(self) -> str:
+        facts = self.data.get("facts", [])
+        if not facts:
+            return "No saved facts yet."
+        return "\n".join(f"- {item}" for item in facts[-10:])
+
+    def recent_history(self):
+        return self.data.get("history", [])
+
+
+class ConfigStore:
+    def __init__(self, path: str = CONFIG_FILE):
+        self.path = Path(path)
+        self.data = {
+            "auto_approve": False,
+            "allowed_roots": [str(Path.home())],
+            "allowed_commands": ["dir", "ls", "pwd", "whoami", "echo"],
+        }
+        self.load()
+
+    def load(self):
+        if self.path.exists():
+            try:
+                loaded = json.loads(self.path.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    self.data.update(loaded)
+            except Exception:
+                print("[config] Failed to load config. Using defaults.")
+
+    def save(self):
+        self.path.write_text(
+            json.dumps(self.data, indent=2, ensure_ascii=False),
+            encoding="utf-8",
+        )
+
+    def set_auto_approve(self, enabled: bool):
+        self.data["auto_approve"] = bool(enabled)
+        self.save()
+
+    def is_path_allowed(self, raw_path: str) -> bool:
+        try:
+            path = Path(raw_path).expanduser().resolve()
+            roots = [Path(p).expanduser().resolve() for p in self.data.get("allowed_roots", [])]
+            return any(str(path).startswith(str(root)) for root in roots)
+        except Exception:
+            return False
+
+
+class Speaker:
+    def __init__(self):
+        self.engine = pyttsx3.init() if pyttsx3 else None
+        self.q = queue.Queue()
+        self.running = False
+        self.thread = None
+
+    def start(self):
+        if not self.engine:
+            return
+        self.running = True
+        self.thread = threading.Thread(target=self._worker, daemon=True)
+        self.thread.start()
+
+    def _worker(self):
+        while self.running:
+            try:
+                text = self.q.get(timeout=0.2)
+            except queue.Empty:
+                continue
+            try:
+                self.engine.say(text)
+                self.engine.runAndWait()
+            except Exception as e:
+                print(f"[speech] {e}")
+
+    def speak(self, text: str):
+        print(f"Assistant: {text}")
+        if self.engine:
+            self.q.put(text)
+
+    def stop(self):
+        self.running = False
+
+
+class Listener:
+    def __init__(self):
+        self.enabled = sr is not None
+        self.recognizer = sr.Recognizer() if self.enabled else None
+
+    def listen(self, timeout=5, phrase_time_limit=10):
+        if not self.enabled:
+            raise RuntimeError("SpeechRecognition is not installed.")
+
+        with sr.Microphone() as source:
+            print("Listening...")
+            self.recognizer.adjust_for_ambient_noise(source, duration=0.5)
+            audio = self.recognizer.listen(
+                source,
+                timeout=timeout,
+                phrase_time_limit=phrase_time_limit,
+            )
+
+        try:
+            text = self.recognizer.recognize_google(audio)
+            print(f"You said: {text}")
+            return text
+        except sr.UnknownValueError:
+            return ""
+        except sr.RequestError as e:
+            raise RuntimeError(f"Speech recognition service error: {e}")
+
+
+class Tools:
+    def __init__(self, memory: MemoryStore, config: ConfigStore):
+        self.memory = memory
+        self.config = config
+
+    def call(self, name: str, arguments: dict):
+        methods = {
+            "save_note": self.save_note,
+            "read_notes": self.read_notes,
+            "open_website": self.open_website,
+            "remember_fact": self.remember_fact,
+            "get_memory": self.get_memory,
+            "get_time": self.get_time,
+            "list_files": self.list_files,
+            "open_file": self.open_file,
+            "launch_app": self.launch_app,
+            "run_safe_command": self.run_safe_command,
+            "set_auto_approve": self.set_auto_approve,
+        }
+        fn = methods.get(name)
+        if not fn:
+            return {"status": "error", "message": f"Unknown tool: {name}"}
+        try:
+            return fn(**arguments)
+        except TypeError as e:
+            return {"status": "error", "message": f"Bad arguments for {name}: {e}"}
+        except Exception as e:
+            return {"status": "error", "message": str(e)}
+
+    def save_note(self, note: str):
+        with open(NOTES_FILE, "a", encoding="utf-8") as f:
+            f.write(note.strip() + "\n")
+        return {"status": "ok", "message": f"Saved note: {note}"}
+
+    def read_notes(self):
+        if not os.path.exists(NOTES_FILE):
+            return {"status": "ok", "notes": "No notes saved yet."}
+        with open(NOTES_FILE, "r", encoding="utf-8") as f:
+            content = f.read().strip()
+        return {"status": "ok", "notes": content or "No notes saved yet."}
+
+    def open_website(self, url: str):
+        if not url.startswith(("http://", "https://")):
+            url = "https://" + url
+        webbrowser.open(url)
+        return {"status": "ok", "message": f"Opened {url}"}
+
+    def remember_fact(self, fact: str):
+        self.memory.remember(fact)
+        return {"status": "ok", "message": f"Remembered: {fact}"}
+
+    def get_memory(self):
+        return {"status": "ok", "memory": self.memory.facts_text()}
+
+    def get_time(self):
+        return {"status": "ok", "time": time.strftime("%Y-%m-%d %H:%M:%S")}
+
+    def list_files(self, path: str):
+        expanded = str(Path(path).expanduser())
+        if not self.config.is_path_allowed(expanded):
+            return {"status": "blocked", "message": "Path is outside approved locations."}
+
+        p = Path(expanded)
+        if not p.exists() or not p.is_dir():
+            return {"status": "error", "message": "Folder does not exist."}
+
+        items = []
+        for item in sorted(p.iterdir(), key=lambda x: (x.is_file(), x.name.lower()))[:100]:
+            kind = "DIR" if item.is_dir() else "FILE"
+            items.append(f"[{kind}] {item.name}")
+
+        return {"status": "ok", "path": str(p), "items": items}
+
+    def open_file(self, path: str):
+        expanded = str(Path(path).expanduser())
+        if not self.config.is_path_allowed(expanded):
+            return {"status": "blocked", "message": "File is outside approved locations."}
+
+        p = Path(expanded)
+        if not p.exists() or not p.is_file():
+            return {"status": "error", "message": "File does not exist."}
+
+        system = platform.system().lower()
+        try:
+            if system == "windows":
+                os.startfile(str(p))
+            elif system == "darwin":
+                subprocess.Popen(["open", str(p)])
+            else:
+                subprocess.Popen(["xdg-open", str(p)])
+            return {"status": "ok", "message": f"Opened file: {p.name}"}
+        except Exception as e:
+            return {"status": "error", "message": str(e)}
+
+    def launch_app(self, app_name: str):
+        app = app_name.strip().lower()
+        system = platform.system().lower()
+
+        app_map = {
+            "windows": {
+                "notepad": ["notepad"],
+                "calculator": ["calc"],
+                "terminal": ["cmd"],
+                "powershell": ["powershell"],
+                "explorer": ["explorer"],
+                "vscode": ["code"],
+            },
+            "darwin": {
+                "calculator": ["open", "-a", "Calculator"],
+                "terminal": ["open", "-a", "Terminal"],
+                "finder": ["open", "."],
+                "vscode": ["open", "-a", "Visual Studio Code"],
+            },
+            "linux": {
+                "terminal": ["x-terminal-emulator"],
+                "files": ["xdg-open", str(Path.home())],
+                "vscode": ["code"],
+            },
+        }
+
+        key = "windows" if system == "windows" else "darwin" if system == "darwin" else "linux"
+        command = app_map.get(key, {}).get(app)
+
+        if app == "browser":
+            webbrowser.open("https://www.google.com")
+            return {"status": "ok", "message": "Opened browser"}
+
+        if not command:
+            return {"status": "error", "message": f"Unsupported app on this system: {app_name}"}
+
+        try:
+            subprocess.Popen(command)
+            return {"status": "ok", "message": f"Launched {app_name}"}
+        except Exception as e:
+            return {"status": "error", "message": str(e)}
+
+    def run_safe_command(self, command: str):
+        allowed = self.config.data.get("allowed_commands", [])
+        parts = shlex.split(command, posix=(platform.system().lower() != "windows"))
+
+        if not parts:
+            return {"status": "error", "message": "Empty command."}
+
+        if parts[0] not in allowed:
+            return {"status": "blocked", "message": f"Command not allowed: {parts[0]}"}
+
+        try:
+            completed = subprocess.run(
+                parts,
+                capture_output=True,
+                text=True,
+                timeout=10,
+                shell=False,
+            )
+            output = (completed.stdout or completed.stderr or "").strip()
+            return {
+                "status": "ok",
+                "returncode": completed.returncode,
+                "output": output[:4000] if output else "Command completed with no output.",
+            }
+        except Exception as e:
+            return {"status": "error", "message": str(e)}
+
+    def set_auto_approve(self, enabled: bool):
+        self.config.set_auto_approve(enabled)
+        state = "enabled" if enabled else "disabled"
+        return {"status": "ok", "message": f"Auto-approve {state}."}
+
+    def tool_schemas(self):
+        return [
+            {
+                "type": "function",
+                "name": "save_note",
+                "description": "Save a note to a local text file.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "note": {"type": "string", "description": "The note to save."}
+                    },
+                    "required": ["note"],
+                    "additionalProperties": False,
+                },
+            },
+            {
+                "type": "function",
+                "name": "read_notes",
+                "description": "Read all saved notes.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {},
+                    "additionalProperties": False,
+                },
+            },
+            {
+                "type": "function",
+                "name": "open_website",
+                "description": "Open a website in the default browser.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "url": {"type": "string", "description": "Website URL"}
+                    },
+                    "required": ["url"],
+                    "additionalProperties": False,
+                },
+            },
+            {
+                "type": "function",
+                "name": "remember_fact",
+                "description": "Save a user fact or preference.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "fact": {"type": "string", "description": "Fact to store"}
+                    },
+                    "required": ["fact"],
+                    "additionalProperties": False,
+                },
+            },
+            {
+                "type": "function",
+                "name": "get_memory",
+                "description": "Read saved memory facts.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {},
+                    "additionalProperties": False,
+                },
+            },
+            {
+                "type": "function",
+                "name": "get_time",
+                "description": "Get current local time.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {},
+                    "additionalProperties": False,
+                },
+            },
+            {
+                "type": "function",
+                "name": "list_files",
+                "description": "List files in a local folder inside approved locations.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "path": {"type": "string", "description": "Folder path"}
+                    },
+                    "required": ["path"],
+                    "additionalProperties": False,
+                },
+            },
+            {
+                "type": "function",
+                "name": "open_file",
+                "description": "Open a local file inside approved locations.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "path": {"type": "string", "description": "File path"}
+                    },
+                    "required": ["path"],
+                    "additionalProperties": False,
+                },
+            },
+            {
+                "type": "function",
+                "name": "launch_app",
+                "description": "Launch a common app like notepad, calculator, terminal, browser, explorer, or vscode.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "app_name": {"type": "string", "description": "App name"}
+                    },
+                    "required": ["app_name"],
+                    "additionalProperties": False,
+                },
+            },
+            {
+                "type": "function",
+                "name": "run_safe_command",
+                "description": "Run a basic safe shell command from the allowlist.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "command": {"type": "string", "description": "Command to run"}
+                    },
+                    "required": ["command"],
+                    "additionalProperties": False,
+                },
+            },
+            {
+                "type": "function",
+                "name": "set_auto_approve",
+                "description": "Enable or disable auto-approve for desktop actions.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "enabled": {"type": "boolean", "description": "True or false"}
+                    },
+                    "required": ["enabled"],
+                    "additionalProperties": False,
+                },
+            },
+        ]
+
+
+class JarvisAssistant:
+    def __init__(self):
+        self.memory = MemoryStore()
+        self.config = ConfigStore()
+        self.speaker = Speaker()
+        self.listener = Listener()
+        self.tools = Tools(self.memory, self.config)
+        self.client = None
+
+        if OpenAI and os.getenv("OPENAI_API_KEY"):
+            self.client = OpenAI()
+
+    def start(self):
+        self.speaker.start()
+        self.speaker.speak("Systems online. Ready when you are.")
+        self.main_loop()
+
+    def stop(self):
+        self.speaker.stop()
+        print("Goodbye.")
+
+    def build_input(self, user_text: str):
+        history_lines = []
+        for item in self.memory.recent_history():
+            history_lines.append(f"{item['role']}: {item['content']}")
+
+        context = (
+            f"{SYSTEM_PROMPT}\n\n"
+            f"Saved memory:\n{self.memory.facts_text()}\n\n"
+            f"Recent history:\n" + ("\n".join(history_lines) if history_lines else "No recent history.")
+        )
+
+        return [
+            {
+                "role": "system",
+                "content": [{"type": "input_text", "text": context}],
+            },
+            {
+                "role": "user",
+                "content": [{"type": "input_text", "text": user_text}],
+            },
+        ]
+
+    def ask_model(self, user_text: str) -> str:
+        if not self.client:
+            return (
+                "I need the OpenAI package and an OPENAI_API_KEY to reason like GPT. "
+                "Install the SDK and set your API key, then restart me."
+            )
+
+        first = self.client.responses.create(
+            model="gpt-5.4",
+            input=self.build_input(user_text),
+            tools=self.tools.tool_schemas(),
+        )
+
+        tool_calls = [item for item in first.output if item.type == "function_call"]
+
+        if tool_calls:
+            followup_input = self.build_input(user_text)
+
+            for call in tool_calls:
+                try:
+                    args = json.loads(call.arguments)
+                except Exception:
+                    args = {}
+
+                result = self.tools.call(call.name, args)
+
+                followup_input.append({
+                    "type": "function_call_output",
+                    "call_id": call.call_id,
+                    "output": json.dumps(result),
+                })
+
+            second = self.client.responses.create(
+                model="gpt-5.4",
+                input=followup_input,
+                tools=self.tools.tool_schemas(),
+            )
+            return second.output_text or "Done."
+
+        return first.output_text or "I do not have a response right now."
+
+    def handle_input(self, user_text: str):
+        clean = user_text.strip()
+
+        if not clean:
+            self.speaker.speak("I didn't catch that.")
+            return
+
+        if clean.lower() in {"quit", "exit", "stop"}:
+            self.speaker.speak("Stopping assistant.")
+            raise KeyboardInterrupt
+
+        self.memory.add_history("user", clean)
+        reply = self.ask_model(clean)
+        self.memory.add_history("assistant", reply)
+        self.speaker.speak(reply)
+
+    def main_loop(self):
+        while True:
+            try:
+                mode = input("\nChoose mode: [t]ype, [v]oice, [q]uit > ").strip().lower()
+
+                if mode == "q":
+                    break
+                elif mode == "t":
+                    text = input("You: ")
+                    self.handle_input(text)
+                elif mode == "v":
+                    if not self.listener.enabled:
+                        self.speaker.speak(
+                            "Voice mode is unavailable because SpeechRecognition is not installed. "
+                            "Install it with: py -m pip install SpeechRecognition pyaudio"
+                        )
+                        continue
+
+                    try:
+                        text = self.listener.listen()
+                        self.handle_input(text)
+                    except Exception as e:
+                        self.speaker.speak(f"Voice error: {e}")
+                else:
+                    print("Invalid option.")
+            except KeyboardInterrupt:
+                break
+            except Exception as e:
+                print(f"[error] {e}")
+
+
+def print_setup_guide():
+    print("=" * 60)
+    print("JARVIS-STYLE PYTHON ASSISTANT")
+    print("=" * 60)
+    print("1) Install packages:")
+    print("   py -m pip install openai SpeechRecognition pyttsx3 pyaudio")
+    print()
+    print("2) Set your API key:")
+    print('   setx OPENAI_API_KEY "your_api_key_here"')
+    print("   Then close Command Prompt and open it again.")
+    print()
+    print("3) Run:")
+    print("   py jarvis_assistant.py")
+    print("=" * 60)
+
+
+if __name__ == "__main__":
+    print_setup_guide()
+    assistant = JarvisAssistant()
+    assistant.start()
+    assistant.stop()
